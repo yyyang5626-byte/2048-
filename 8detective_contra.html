@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>名侦探2048：真相之眼 (优化版)</title>
+    <style>
+        :root {
+            --bg-color: #1a2639; /* 深夜蓝 */
+            --panel-bg: #2c3e50;
+            --accent-blue: #3498db; /* 柯南西装蓝 */
+            --accent-red: #e74c3c;  /* 领结红 */
+            --grid-bg: #bdc3c7;
+            --text-light: #ecf0f1;
+            
+            /* 卡牌颜色映射 */
+            --c-2: #fff5e6; 
+            --c-4: #ffeaa7;
+            --c-8: #fab1a0;
+            --c-16: #ff7675;
+            --c-32: #fdcb6e;
+            --c-64: #e17055;
+            --c-128: #0984e3; /* 柯南蓝系列开始 */
+            --c-256: #74b9ff;
+            --c-512: #6c5ce7;
+            --c-1024: #a29bfe;
+            --c-2048: #00cec9;
+            --c-gin: #2d3436; /* 琴酒黑 */
+        }
+
+        body {
+            font-family: "Helvetica Neue", Arial, sans-serif;
+            background-color: var(--bg-color);
+            background-image: radial-gradient(#2c3e50 1px, transparent 1px);
+            background-size: 20px 20px;
+            color: var(--text-light);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* 顶部仪表盘 */
+        .dashboard {
+            width: 340px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            background: rgba(0,0,0,0.3);
+            padding: 10px;
+            border-radius: 12px;
+            border: 2px solid var(--accent-blue);
+            box-shadow: 0 0 15px rgba(52, 152, 219, 0.3);
+        }
+
+        .logo-box h1 {
+            margin: 0;
+            font-size: 20px;
+            color: var(--accent-blue);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .logo-box small { color: #95a5a6; font-size: 10px; }
+
+        .score-box {
+            background: #fff;
+            color: #333;
+            padding: 5px 15px;
+            border-radius: 20px;
+            text-align: center;
+            min-width: 80px;
+            border: 2px solid var(--accent-red);
+        }
+        .score-title { font-size: 10px; color: #7f8c8d; text-transform: uppercase; }
+        .score-val { font-size: 18px; font-weight: 800; }
+
+        /* 游戏主舞台 */
+        #game-stage {
+            position: relative;
+            width: 340px;
+            height: 340px;
+            background: #95a5a6;
+            border-radius: 10px;
+            padding: 10px;
+            box-sizing: border-box;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.5), 0 10px 20px rgba(0,0,0,0.3);
+            border: 4px solid #7f8c8d;
+        }
+
+        /* 网格背景 */
+        .grid-bg {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(4, 1fr);
+            gap: 10px;
+            width: 100%;
+            height: 100%;
+        }
+        .grid-cell {
+            background: rgba(255,255,255,0.3);
+            border-radius: 6px;
+            box-shadow: inset 2px 2px 5px rgba(0,0,0,0.1);
+        }
+
+        /* 动态方块层 */
+        .tile-layer {
+            position: absolute;
+            top: 10px; left: 10px; right: 10px; bottom: 10px;
+            z-index: 10;
+        }
+
+        .tile {
+            position: absolute;
+            width: 70px;
+            height: 70px;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            transition: all 0.15s ease-in-out;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            color: #2d3436;
+            text-align: center;
+            z-index: 10;
+            border: 2px solid rgba(255,255,255,0.2);
+        }
+
+        /* 卡牌内容设计 */
+        .tile-inner-icon { font-size: 28px; line-height: 1.2; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.1)); }
+        .tile-inner-name { font-size: 11px; font-weight: 800; margin-top: 2px; }
+        
+        /* 琴酒特别样式 */
+        .tile.tile-gin {
+            background: repeating-linear-gradient(
+                45deg,
+                #2d3436,
+                #2d3436 10px,
+                #636e72 10px,
+                #636e72 20px
+            );
+            color: #ff7675;
+            border: 2px solid #d63031;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+        .tile.tile-gin .tile-inner-name { color: #fab1a0; }
+
+        /* 颜色类 */
+        .t-2 { background: var(--c-2); }
+        .t-4 { background: var(--c-4); }
+        .t-8 { background: var(--c-8); color: #fff; }
+        .t-16 { background: var(--c-16); color: #fff; }
+        .t-32 { background: var(--c-32); color: #fff; }
+        .t-64 { background: var(--c-64); color: #fff; }
+        .t-128 { background: var(--c-128); color: #fff; box-shadow: 0 0 10px var(--c-128); }
+        .t-256 { background: var(--c-256); color: #fff; box-shadow: 0 0 15px var(--c-256); }
+        .t-512 { background: var(--c-512); color: #fff; border: 2px solid #fff; }
+        .t-1024 { background: var(--c-1024); color: #fff; }
+        .t-2048 { background: var(--c-2048); color: #fff; animation: pulse 1s infinite; }
+
+        /* 瞄准模式特效 */
+        body.aiming-mode {
+            cursor: crosshair;
+        }
+        body.aiming-mode #game-stage {
+            border-color: var(--accent-red);
+            box-shadow: 0 0 30px rgba(231, 76, 60, 0.6);
+        }
+        body.aiming-mode .tile {
+            cursor: crosshair;
+            filter: brightness(0.8);
+        }
+        body.aiming-mode .tile:hover {
+            filter: brightness(1.2);
+            transform: scale(1.05);
+            border-color: var(--accent-red);
+        }
+        body.aiming-mode .tile-gin {
+            animation: shake 0.5s infinite; /* 提示优先打琴酒 */
+        }
+
+        /* 底部控制区 */
+        .controls-area {
+            width: 340px;
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+        }
+
+        .btn {
+            border: none;
+            padding: 12px;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 14px;
+            cursor: pointer;
+            transition: transform 0.1s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            color: #fff;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.2);
+        }
+        .btn:active { transform: translateY(4px); box-shadow: none; }
+        
+        .btn-stun {
+            flex: 2;
+            background: linear-gradient(to bottom, #e67e22, #d35400);
+        }
+        .btn-stun.active {
+            background: linear-gradient(to bottom, #c0392b, #a93226);
+            animation: pulse-red 1s infinite;
+        }
+        
+        .btn-restart {
+            flex: 1;
+            background: #7f8c8d;
+        }
+
+        /* 超大计数角标 */
+        .badge-count {
+            position: absolute;
+            top: -15px;
+            right: -10px;
+            background: #e74c3c;
+            color: #fff;
+            border: 3px solid #fff;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            font-size: 16px;
+            line-height: 28px;
+            text-align: center;
+            font-weight: 900;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            z-index: 50;
+        }
+
+        /* 日志区域 */
+        .log-panel {
+            margin-top: 15px;
+            width: 340px;
+            background: rgba(0,0,0,0.5);
+            border-left: 4px solid var(--accent-blue);
+            padding: 10px;
+            height: 80px;
+            overflow-y: hidden;
+            border-radius: 4px;
+            position: relative;
+        }
+        .log-text {
+            font-size: 13px;
+            color: #ecf0f1;
+            line-height: 1.4;
+        }
+        .log-text.highlight { color: var(--accent-blue); font-weight: bold; }
+        .log-text.warning { color: var(--accent-red); font-weight: bold; }
+
+        /* Game Over 遮罩 */
+        .overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(44, 62, 80, 0.9);
+            z-index: 100;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+        }
+        .overlay h2 { color: #fff; margin-bottom: 20px; text-align: center; }
+        .overlay button { background: var(--accent-blue); color: #fff; padding: 15px 30px; font-size: 18px; border: none; border-radius: 30px; cursor: pointer; }
+
+        /* 动画定义 */
+        @keyframes pop { 0% { transform: scale(0); } 80% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        @keyframes pulse-red { 0% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(231, 76, 60, 0); } 100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0); } }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px) rotate(-2deg); } 75% { transform: translateX(2px) rotate(2deg); } }
+
+        .tile-new { animation: pop 0.3s ease-out; }
+        .tile-merged { animation: pulse 0.2s ease-in-out; z-index: 20; }
+
+    </style>
+</head>
+<body>
+
+    <div class="dashboard">
+        <div class="logo-box">
+            <h1>名侦探2048</h1>
+            <small>真相只有一个</small>
+        </div>
+        <div class="score-box">
+            <div class="score-title">当前搜查点数</div>
+            <div class="score-val" id="score">0</div>
+        </div>
+    </div>
+
+    <div id="game-stage">
+        <div class="grid-bg">
+            <!-- 16个背景格子 -->
+            <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+            <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+            <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+            <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+        </div>
+        <div class="tile-layer" id="tile-layer">
+            <!-- 方块生成区 -->
+        </div>
+        
+        <div class="overlay" id="game-over">
+            <h2 id="over-msg">GAME OVER</h2>
+            <button onclick="initGame()">重新开始搜查</button>
+        </div>
+    </div>
+
+    <div class="controls-area">
+        <button class="btn btn-stun" id="btn-stun" onclick="toggleStunMode()">
+            <span style="font-size:20px; margin-right:8px;">⌚</span> 
+            <span id="stun-text">使用麻醉针</span>
+            <div class="badge-count" id="stun-badge">3</div>
+        </button>
+        <button class="btn btn-restart" onclick="initGame()">
+            <span>🔄 重置</span>
+        </button>
+    </div>
+
+    <div class="log-panel">
+        <div id="log-content" class="log-text">目暮警官：案件刚刚发生，现场已经被封锁了。快用你的推理合成线索吧！</div>
+    </div>
+
+<script>
+    const GRID_SIZE = 4;
+    const TILE_SIZE = 70; 
+    const GAP = 10;
+
+    // 角色数据配置
+    const TILES = {
+        2: { name: "侦探徽章", icon: "📛" },
+        4: { name: "少年侦探团", icon: "🎒" },
+        8: { name: "阿笠博士", icon: "👓" },
+        16: { name: "毛利兰", icon: "🥋" },
+        32: { name: "灰原哀", icon: "💊" },
+        64: { name: "服部平次", icon: "🧢" },
+        128: { name: "小五郎", icon: "🍺" },
+        256: { name: "沉睡小五郎", icon: "💤" },
+        512: { name: "江户川柯南", icon: "🔎" },
+        1024: { name: "工藤新一", icon: "⚽" },
+        2048: { name: "最终真相", icon: "💡" },
+        'GIN': { name: "琴酒(阻挡)", icon: "😈" }
+    };
+
+    let board = [];
+    let score = 0;
+    let stunCharges = 3; // 初始改为3个，让玩家更爽
+    let isStunMode = false;
+    let gameActive = true;
+    // 关键修改：每100分获得一个麻醉针
+    let nextStunThreshold = 100; 
+
+    // 初始化
+    function initGame() {
+        board = Array(GRID_SIZE).fill().map(() => Array(GRID_SIZE).fill(0));
+        score = 0;
+        stunCharges = 3; // 初始3个
+        nextStunThreshold = 100; // 重置阈值
+        gameActive = true;
+        isStunMode = false;
+        
+        updateScore(0);
+        updateStunUI();
+        closeOverlay();
+        log("目暮警官：案件重新开始调查！初始支援已送达。", false);
+        
+        addRandomTile();
+        addRandomTile();
+        renderBoard();
+    }
+
+    // 核心逻辑：添加方块
+    function addRandomTile() {
+        let empty = [];
+        for(let r=0; r<GRID_SIZE; r++)
+            for(let c=0; c<GRID_SIZE; c++)
+                if(board[r][c] === 0) empty.push({r,c});
+        
+        if(empty.length > 0) {
+            let pos = empty[Math.floor(Math.random() * empty.length)];
+            // 关键修改：概率降低。3% 概率生成琴酒，97% 生成数字
+            let val = Math.random() < 0.03 ? 'GIN' : (Math.random() < 0.9 ? 2 : 4);
+            board[pos.r][pos.c] = { val: val, id: Math.random() }; 
+            
+            if(val === 'GIN') log("警告：琴酒潜入了！请用麻醉针解决！", true);
+        }
+    }
+
+    // 核心逻辑：渲染
+    function renderBoard() {
+        const layer = document.getElementById('tile-layer');
+        layer.innerHTML = '';
+
+        for(let r=0; r<GRID_SIZE; r++) {
+            for(let c=0; c<GRID_SIZE; c++) {
+                let cell = board[r][c];
+                if(cell !== 0) {
+                    let div = document.createElement('div');
+                    let info = TILES[cell.val];
+                    
+                    let colorClass = cell.val === 'GIN' ? 'tile-gin' : `t-${cell.val}`;
+                    div.className = `tile ${colorClass} tile-new`;
+                    
+                    div.style.top = (r * (TILE_SIZE + GAP)) + 'px';
+                    div.style.left = (c * (TILE_SIZE + GAP)) + 'px';
+
+                    div.innerHTML = `
+                        <div class="tile-inner-icon">${info.icon}</div>
+                        <div class="tile-inner-name">${info.name}</div>
+                    `;
+
+                    div.onclick = (e) => handleTileClick(r, c, e);
+                    div.ontouchend = (e) => {
+                        e.preventDefault(); 
+                        handleTileClick(r, c, e);
+                    };
+
+                    layer.appendChild(div);
+                }
+            }
+        }
+    }
+
+    // 核心逻辑：移动
+    function move(dir) {
+        if(!gameActive || isStunMode) return;
+
+        let rotated = false;
+        if(dir === 'up') { board = rotate(board, -1); rotated = true; }
+        else if(dir === 'right') { board = rotate(board, 2); rotated = true; }
+        else if(dir === 'down') { board = rotate(board, 1); rotated = true; }
+
+        let changed = false;
+        for(let r=0; r<GRID_SIZE; r++) {
+            let row = board[r].filter(x => x !== 0);
+            let newRow = [];
+            let skip = false;
+
+            for(let i=0; i<row.length; i++) {
+                if(skip) { skip = false; continue; }
+                
+                let current = row[i];
+                let next = row[i+1];
+
+                if(current.val === 'GIN') {
+                    newRow.push(current);
+                    continue;
+                }
+
+                if(next && next.val === current.val && next.val !== 'GIN') {
+                    let combinedVal = current.val * 2;
+                    newRow.push({ val: combinedVal, id: Math.random() });
+                    score += combinedVal;
+                    checkStory(combinedVal);
+                    skip = true;
+                } else {
+                    newRow.push(current);
+                }
+            }
+            
+            while(newRow.length < GRID_SIZE) newRow.push(0);
+            
+            if(JSON.stringify(board[r]) !== JSON.stringify(newRow)) changed = true;
+            board[r] = newRow;
+        }
+
+        if(rotated) {
+            if(dir === 'up') board = rotate(board, 1);
+            else if(dir === 'right') board = rotate(board, 2);
+            else if(dir === 'down') board = rotate(board, -1);
+        }
+
+        if(changed) {
+            updateScore(score);
+            addRandomTile();
+            renderBoard();
+            checkGameOver();
+        }
+    }
+
+    function rotate(matrix, times) {
+        let newMat = JSON.parse(JSON.stringify(matrix));
+        let t = (times % 4 + 4) % 4;
+        for(let k=0; k<t; k++) {
+            let temp = Array(GRID_SIZE).fill().map(()=>Array(GRID_SIZE).fill(0));
+            for(let r=0; r<GRID_SIZE; r++)
+                for(let c=0; c<GRID_SIZE; c++)
+                    temp[c][GRID_SIZE-1-r] = newMat[r][c];
+            newMat = temp;
+        }
+        return newMat;
+    }
+
+    // 道具：麻醉针模式切换
+    function toggleStunMode() {
+        if(stunCharges <= 0) {
+            btnShake();
+            log("博士：麻醉针不够了！再收集100点数吧。", true);
+            return;
+        }
+        isStunMode = !isStunMode;
+        updateStunUI();
+        if(isStunMode) {
+            document.body.classList.add('aiming-mode');
+            log("瞄准模式：点击屏幕上的【琴酒】或任意卡牌将其消除！", true);
+        } else {
+            document.body.classList.remove('aiming-mode');
+            log("已退出瞄准模式。");
+        }
+    }
+
+    // 道具：点击消除
+    function handleTileClick(r, c, e) {
+        if(!isStunMode) return;
+        e.stopPropagation();
+        let target = board[r][c];
+        if(target === 0) return;
+
+        board[r][c] = 0;
+        stunCharges--;
+        isStunMode = false;
+        
+        document.body.classList.remove('aiming-mode');
+        updateStunUI();
+        renderBoard();
+        
+        let msg = target.val === 'GIN' ? "漂亮！成功清除了黑衣组织的干扰！" : "使用麻醉针消除了一张卡牌。";
+        log(msg, target.val === 'GIN');
+    }
+
+    // 分数与道具逻辑修改
+    function updateScore(s) {
+        // 关键修改：每超过100分，获得一次道具
+        if(s >= nextStunThreshold) {
+            stunCharges++;
+            // 确保如果一次加分很多（比如连续合并），能多次获取（这里简化为每次触发加1次，下一阈值+100）
+            // 为了防止无限刷，简单递增
+            while(s >= nextStunThreshold) {
+                nextStunThreshold += 100; 
+            }
+            updateStunUI();
+            log("阿笠博士：支援到了！获得了新的麻醉针！", true);
+        }
+        score = s;
+        document.getElementById('score').innerText = score;
+    }
+
+    function updateStunUI() {
+        const btn = document.getElementById('btn-stun');
+        const badge = document.getElementById('stun-badge');
+        const txt = document.getElementById('stun-text');
+        
+        badge.innerText = stunCharges;
+        if(isStunMode) {
+            btn.classList.add('active');
+            txt.innerText = "点击目标消除";
+        } else {
+            btn.classList.remove('active');
+            txt.innerText = "使用麻醉针";
+        }
+        
+        if(stunCharges > 0) badge.style.display = 'block';
+        else badge.style.display = 'none';
+    }
+
+    function btnShake() {
+        const btn = document.getElementById('btn-stun');
+        btn.style.transform = "translateX(5px)";
+        setTimeout(()=> btn.style.transform = "translateX(-5px)", 50);
+        setTimeout(()=> btn.style.transform = "translateX(0)", 100);
+    }
+
+    function checkStory(val) {
+        if(val === 64) log("服部平次：好像有大阪烧的味道...不对，是线索！");
+        if(val === 128) log("毛利小五郎：哈哈！凶手肯定就是他！(排除法启动)");
+        if(val === 256) log("沉睡小五郎：...接下来，就由我来解开谜题。");
+        if(val === 512) log("柯南：真相只有一个！凶手就在我们中间！", true);
+        if(val === 2048) {
+            document.getElementById('over-msg').innerText = "案件完美解决！";
+            document.getElementById('game-over').style.display = 'flex';
+            gameActive = false;
+        }
+    }
+
+    function checkGameOver() {
+        for(let r=0; r<GRID_SIZE; r++)
+            for(let c=0; c<GRID_SIZE; c++)
+                if(board[r][c] === 0) return;
+        
+        for(let r=0; r<GRID_SIZE; r++) {
+            for(let c=0; c<GRID_SIZE; c++) {
+                let val = board[r][c].val;
+                if(val === 'GIN') continue;
+                if(c<3 && board[r][c+1].val === val) return;
+                if(r<3 && board[r+1][c].val === val) return;
+            }
+        }
+
+        if(stunCharges > 0) {
+            log("死局了！快用麻醉针打破僵局！", true);
+            return;
+        }
+
+        document.getElementById('over-msg').innerText = "悬案...无法继续";
+        document.getElementById('game-over').style.display = 'flex';
+        gameActive = false;
+    }
+
+    function log(text, isUrgent) {
+        const el = document.getElementById('log-content');
+        el.innerText = text;
+        el.className = 'log-text';
+        if(isUrgent) el.classList.add('warning');
+        else el.classList.add('highlight');
+    }
+    
+    function closeOverlay() {
+        document.getElementById('game-over').style.display = 'none';
+    }
+
+    // 输入控制
+    let touchStartX, touchStartY;
+    document.addEventListener('keydown', (e) => {
+        if(e.key === 'ArrowUp') move('up');
+        if(e.key === 'ArrowDown') move('down');
+        if(e.key === 'ArrowLeft') move('left');
+        if(e.key === 'ArrowRight') move('right');
+    });
+
+    const stage = document.getElementById('game-stage');
+    stage.addEventListener('touchstart', e => {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+    }, {passive: false});
+    
+    stage.addEventListener('touchmove', e => e.preventDefault(), {passive: false});
+
+    stage.addEventListener('touchend', e => {
+        if(isStunMode) return; 
+        
+        let dx = e.changedTouches[0].clientX - touchStartX;
+        let dy = e.changedTouches[0].clientY - touchStartY;
+        
+        if(Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 30) move(dx>0?'right':'left');
+        else if(Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 30) move(dy>0?'down':'up');
+    });
+
+    // 启动
+    initGame();
+
+</script>
+</body>
+</html>
